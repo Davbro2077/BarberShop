@@ -11,17 +11,23 @@ import {
 import { BarberCard } from "@/components/public/BarberCard";
 import { MapCard } from "@/components/public/MapCard";
 import { ReviewsSlider } from "@/components/public/ReviewsSlider";
-import {
-  ADVANTAGES,
-  BARBERS,
-  REVIEWS,
-  SHOP_INFO,
-  getPopularServices,
-} from "@/data/mock-data";
+import { ADVANTAGES } from "@/data/mock-data";
 import { formatDuration, formatPrice } from "@/lib/format";
+import {
+  getActiveBarbersFromDb,
+  getCategoriesAndServicesFromDb,
+  getPublishedReviewsFromDb,
+  getShopInfoFromDb,
+} from "@/lib/shop-data";
 
-export default function HomePage() {
-  const popularServices = getPopularServices();
+export default async function HomePage() {
+  const [shopInfo, { services }, barbers, reviews] = await Promise.all([
+    getShopInfoFromDb(),
+    getCategoriesAndServicesFromDb(),
+    getActiveBarbersFromDb(),
+    getPublishedReviewsFromDb(10),
+  ]);
+  const popularServices = services.filter((s) => s.isPopular);
 
   return (
     <div>
@@ -50,7 +56,7 @@ export default function HomePage() {
             </h1>
 
             <p className="mt-6 max-w-xl text-base leading-relaxed text-ivory/75 sm:text-lg">
-              {SHOP_INFO.name} — камерный барбершоп с авторскими стрижками,
+              {shopInfo.name} — камерный барбершоп с авторскими стрижками,
               королевским бритьём и мгновенной онлайн-записью на сайте или в
               Telegram.
             </p>
@@ -64,7 +70,7 @@ export default function HomePage() {
                 <ArrowRight className="h-4 w-4" />
               </Link>
               <a
-                href={SHOP_INFO.telegramUrl}
+                href={shopInfo.telegramUrl}
                 target="_blank"
                 rel="noreferrer"
                 className="inline-flex items-center gap-2.5 rounded-full border border-white/20 bg-white/5 px-6 py-4 text-xs font-semibold uppercase tracking-[0.16em] text-ivory backdrop-blur-sm transition hover:border-gold/60 hover:text-gold"
@@ -179,7 +185,7 @@ export default function HomePage() {
           </div>
 
           <div className="mt-10 grid gap-6 sm:grid-cols-2 lg:grid-cols-4">
-            {BARBERS.map((barber) => (
+            {barbers.map((barber) => (
               <BarberCard key={barber.id} barber={barber} />
             ))}
           </div>
@@ -188,7 +194,7 @@ export default function HomePage() {
 
       {/* Отзывы */}
       <section className="mx-auto max-w-7xl px-4 py-20 sm:px-6 lg:px-8">
-        <ReviewsSlider reviews={REVIEWS} />
+        <ReviewsSlider reviews={reviews} />
       </section>
 
       {/* Атмосфера и преимущества */}

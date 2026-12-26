@@ -2,7 +2,7 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { ArrowRight } from "lucide-react";
 import { ServicesCatalog } from "@/components/public/ServicesCatalog";
-import { SERVICE_CATEGORIES, SERVICES } from "@/data/mock-data";
+import { getCategoriesAndServicesFromDb } from "@/lib/shop-data";
 
 export const metadata: Metadata = {
   title: "Услуги и цены",
@@ -10,7 +10,8 @@ export const metadata: Metadata = {
     "Полный прайс-лист барбершопа NOIR & BLADE: мужские стрижки, фейд, моделирование бороды, королевское бритьё и комплексный уход.",
 };
 
-export default function ServicesPage() {
+export default async function ServicesPage() {
+  const { categories, services } = await getCategoriesAndServicesFromDb();
   return (
     <div className="mx-auto max-w-7xl px-4 py-14 sm:px-6 lg:px-8">
       <div className="max-w-2xl">
@@ -28,7 +29,7 @@ export default function ServicesPage() {
       </div>
 
       <div className="mt-10">
-        <ServicesCatalog categories={SERVICE_CATEGORIES} services={SERVICES} />
+        <ServicesCatalog categories={categories} services={services} />
       </div>
 
       <div className="mt-16 flex flex-col items-start justify-between gap-6 rounded-2xl border border-gold/30 bg-gradient-to-r from-gold/15 via-charcoal to-charcoal p-8 sm:flex-row sm:items-center">

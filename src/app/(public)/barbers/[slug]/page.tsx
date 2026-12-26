@@ -13,11 +13,7 @@ import {
 import { BarberPortfolioGallery } from "@/components/public/BarberPortfolioGallery";
 import { BarberQuickSlots } from "@/components/public/BarberQuickSlots";
 import {
-  BARBERS,
-  SERVICES,
-  getBarberBySlug,
   getEffectiveServiceForBarber,
-  getReviewsForBarber,
   getUpcomingDaysWithSlots,
 } from "@/data/mock-data";
 import {
@@ -27,38 +23,47 @@ import {
   formatPrice,
   formatReviewDate,
 } from "@/lib/format";
+import {
+  getActiveBarbersFromDb,
+  getBarberDetailFromDb,
+  getCategoriesAndServicesFromDb,
+} from "@/lib/shop-data";
 
 interface BarberPageProps {
   params: Promise<{ slug: string }>;
 }
 
 export async function generateStaticParams() {
-  return BARBERS.map((barber) => ({ slug: barber.slug }));
+  const barbers = await getActiveBarbersFromDb();
+  return barbers.map((barber) => ({ slug: barber.slug }));
 }
 
 export async function generateMetadata({
   params,
 }: BarberPageProps): Promise<Metadata> {
   const { slug } = await params;
-  const barber = getBarberBySlug(slug);
-  if (!barber) {
+  const detail = await getBarberDetailFromDb(slug);
+  if (!detail) {
     return { title: "Мастер не найден" };
   }
   return {
-    title: `${barber.name} — ${formatGrade(barber.grade)}`,
-    description: barber.bio,
+    title: `${detail.barber.name} — ${formatGrade(detail.barber.grade)}`,
+    description: detail.barber.bio,
   };
 }
 
 export default async function BarberProfilePage({ params }: BarberPageProps) {
   const { slug } = await params;
-  const barber = getBarberBySlug(slug);
+  const [detail, { services }] = await Promise.all([
+    getBarberDetailFromDb(slug),
+    getCategoriesAndServicesFromDb(),
+  ]);
 
-  if (!barber) {
+  if (!detail) {
     notFound();
   }
 
-  const barberReviews = getReviewsForBarber(barber.slug);
+  const { barber, reviews: barberReviews } = detail;
   const upcomingDays = getUpcomingDaysWithSlots(barber.slug, 6);
 
   return (
@@ -193,7 +198,7 @@ export default async function BarberProfilePage({ params }: BarberPageProps) {
         </div>
 
         <div className="grid gap-4 md:grid-cols-2">
-          {SERVICES.map((service) => {
+          {services.map((service) => {
             const effective = getEffectiveServiceForBarber(service, barber);
             return (
               <div

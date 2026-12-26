@@ -2,7 +2,7 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { ArrowRight } from "lucide-react";
 import { BarberCard } from "@/components/public/BarberCard";
-import { BARBERS } from "@/data/mock-data";
+import { getActiveBarbersFromDb } from "@/lib/shop-data";
 
 export const metadata: Metadata = {
   title: "Мастера",
@@ -10,8 +10,8 @@ export const metadata: Metadata = {
     "Команда барберов NOIR & BLADE: портфолио работ, стаж, грейд, отзывы клиентов и ближайшие свободные слоты.",
 };
 
-export default function BarbersPage() {
-  const activeBarbers = BARBERS.filter((b) => b.isActive);
+export default async function BarbersPage() {
+  const activeBarbers = await getActiveBarbersFromDb();
 
   return (
     <div className="mx-auto max-w-7xl px-4 py-14 sm:px-6 lg:px-8">

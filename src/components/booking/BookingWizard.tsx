@@ -15,7 +15,7 @@ import {
   Star,
   User,
 } from "lucide-react";
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import {
   BARBERS,
   SERVICE_CATEGORIES,
@@ -29,7 +29,6 @@ import {
   formatExperience,
   formatGrade,
   formatPrice,
-  generateBookingToken,
 } from "@/lib/format";
 
 const STEPS = [
@@ -42,7 +41,7 @@ const STEPS = [
 
 interface ConfirmedBooking {
   code: string;
-  token: string;
+  telegramDeepLink: string;
   serviceName: string;
   barberName: string;
   dateLabel: string;
@@ -95,6 +94,10 @@ export function BookingWizard() {
   const [clientPhone, setClientPhone] = useState("");
   const [comment, setComment] = useState("");
   const [formError, setFormError] = useState<string | null>(null);
+  const [submitting, setSubmitting] = useState(false);
+  const [submitError, setSubmitError] = useState<string | null>(null);
+  const [liveSlots, setLiveSlots] = useState<string[] | null>(null);
+  const [loadingSlots, setLoadingSlots] = useState(false);
   const [confirmed, setConfirmed] = useState<ConfirmedBooking | null>(null);
 
   const selectedService = useMemo(
@@ -128,6 +131,41 @@ export function BookingWizard() {
 
   const activeDay =
     upcomingDays.find((d) => d.date === selectedDate) ?? upcomingDays[0];
+
+  // Загружаем актуальные слоты с сервера при выборе даты/услуги/мастера
+  useEffect(() => {
+    if (!activeDay?.date || !selectedServiceSlug) return;
+    let cancelled = false;
+    setLoadingSlots(true);
+    const params = new URLSearchParams({
+      service: selectedServiceSlug,
+      barber: selectedBarberSlug || "any",
+      date: activeDay.date,
+    });
+    fetch(`/api/slots?${params.toString()}`)
+      .then((res) => (res.ok ? res.json() : null))
+      .then((data) => {
+        if (cancelled) return;
+        if (data && Array.isArray(data.slots)) {
+          setLiveSlots(
+            data.slots.map((s: { time: string }) => s.time),
+          );
+        } else {
+          setLiveSlots(null);
+        }
+      })
+      .catch(() => {
+        if (!cancelled) setLiveSlots(null);
+      })
+      .finally(() => {
+        if (!cancelled) setLoadingSlots(false);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [activeDay?.date, selectedServiceSlug, selectedBarberSlug]);
+
+  const displayedSlots = liveSlots ?? activeDay?.slots ?? [];
 
   const filteredServices =
     activeCategory === "all"
@@ -170,31 +208,54 @@ export function BookingWizard() {
     setStep(5);
   };
 
-  const handleSubmitBooking = () => {
+  const handleSubmitBooking = async () => {
     if (!selectedService || !effectivePricing || !activeDay || !selectedTime) {
       return;
     }
-    const token = generateBookingToken();
-    const code = `NB-${Math.floor(1000 + Math.random() * 9000)}`;
-    const resolvedBarberName =
-      selectedBarber?.name ?? "Любой свободный мастер (подберём автоматически)";
+    setSubmitError(null);
+    setSubmitting(true);
+    try {
+      const res = await fetch("/api/bookings", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          serviceSlug: selectedService.slug,
+          barberSlug: selectedBarberSlug || "any",
+          date: activeDay.date,
+          time: selectedTime,
+          clientName: clientName.trim(),
+          clientPhone: clientPhone.trim(),
+          comment: comment.trim() || undefined,
+          source: "SITE",
+        }),
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        setSubmitError(data.error ?? "Не удалось создать запись");
+        return;
+      }
 
-    setConfirmed({
-      code,
-      token,
-      serviceName: selectedService.name,
-      barberName: resolvedBarberName,
-      dateLabel: `${activeDay.label} (${activeDay.weekday})`,
-      time: selectedTime,
-      priceRub: effectivePricing.priceRub,
-      durationMin: effectivePricing.durationMin,
-      clientName: clientName.trim(),
-      clientPhone: clientPhone.trim(),
-    });
+      setConfirmed({
+        code: data.booking.code,
+        telegramDeepLink: data.telegramDeepLink,
+        serviceName: data.booking.serviceName,
+        barberName: data.booking.barberName,
+        dateLabel: `${activeDay.label} (${activeDay.weekday})`,
+        time: selectedTime,
+        priceRub: data.booking.priceRub,
+        durationMin: data.booking.durationMin,
+        clientName: data.booking.clientName,
+        clientPhone: data.booking.clientPhone,
+      });
+    } catch {
+      setSubmitError("Ошибка сети. Попробуйте ещё раз.");
+    } finally {
+      setSubmitting(false);
+    }
   };
 
   if (confirmed) {
-    const telegramDeepLink = `https://t.me/${SHOP_INFO.telegramBotUsername}?start=booking_${confirmed.token}`;
+    const telegramDeepLink = confirmed.telegramDeepLink;
 
     return (
       <div className="mx-auto max-w-2xl rounded-3xl border border-gold/35 bg-charcoal p-7 sm:p-10">
@@ -578,9 +639,13 @@ export function BookingWizard() {
               <p className="mb-3 text-xs font-semibold uppercase tracking-[0.2em] text-muted">
                 Свободное время на {activeDay?.label}
               </p>
-              {activeDay && activeDay.slots.length > 0 ? (
+              {loadingSlots ? (
+                <p className="rounded-xl border border-white/10 bg-obsidian/60 p-4 text-sm text-muted">
+                  Проверяем доступные окна...
+                </p>
+              ) : activeDay && displayedSlots.length > 0 ? (
                 <div className="grid grid-cols-3 gap-2.5 sm:grid-cols-5">
-                  {activeDay.slots.map((slot) => {
+                  {displayedSlots.map((slot) => {
                     const isSelected =
                       selectedDate === activeDay.date && selectedTime === slot;
                     return (
@@ -765,12 +830,19 @@ export function BookingWizard() {
               </div>
             </div>
 
+            {submitError && (
+              <p className="rounded-xl border border-red-500/30 bg-red-500/10 px-4 py-3 text-xs text-red-300">
+                {submitError}
+              </p>
+            )}
+
             <button
               type="button"
+              disabled={submitting}
               onClick={handleSubmitBooking}
-              className="inline-flex w-full items-center justify-center gap-2 rounded-full bg-gold px-6 py-4 text-xs font-bold uppercase tracking-[0.16em] text-obsidian transition hover:bg-gold-light"
+              className="inline-flex w-full items-center justify-center gap-2 rounded-full bg-gold px-6 py-4 text-xs font-bold uppercase tracking-[0.16em] text-obsidian transition hover:bg-gold-light disabled:opacity-60"
             >
-              Подтвердить запись
+              {submitting ? "Создаём запись..." : "Подтвердить запись"}
               <CheckCircle2 className="h-4 w-4" />
             </button>
           </div>
